@@ -46,7 +46,7 @@
         <div class="page-header">
             <div class="page-institution"><i class="fas fa-university"></i> PSE Lab · Amirkabir University of Technology (Tehran's Polytechnic)</div>
             <h1><i class="fas fa-sliders-h" style="color:#10b981;"></i> CSTR Closed-Loop Control</h1>
-            <p>Two decentralized PID controllers act on the exothermic CSTR simultaneously: the temperature loop manipulates coolant temperature T<sub>c</sub>, the concentration loop manipulates feed flow q.</p>
+            <p>Compare two decentralized 2-DOF PID loops (T<sub>c</sub> → T, q → C<sub>A</sub>) against multivariable Model Predictive Control (MIMO MPC) on the exothermic CSTR.</p>
             <div class="mode-tabs">
                 <a href="cstr-runaway.html" class="mode-tab"><i class="fas fa-fire"></i> Open Loop</a>
                 <a href="cstr-control.html" class="mode-tab active"><i class="fas fa-sliders-h"></i> Closed Loop</a>
@@ -82,10 +82,82 @@
                         </div>
                         <p class="hint">Type the simulation time and press <strong>Enter</strong> to apply.</p>
                     </div>
+                    <div class="mode-controls">
+                        <span class="mode-label">Control Mode</span>
+                        <button class="mode-btn active" data-mode="pid">Dual PID</button>
+                        <button class="mode-btn" data-mode="mpc">MPC (MIMO)</button>
+                    </div>
+                </div>
+
+                <!-- Shared Setpoints & Sensor Noise (active in both Dual PID & MPC) -->
+                <div class="panel-section">
+                    <h3><i class="fas fa-crosshairs"></i> Setpoints &amp; Sensor Noise</h3>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">Setpoint T (K)</span>
+                            <span class="slider-value" id="t-sp-val">350.0</span>
+                        </div>
+                        <input type="range" id="t-sp" min="300" max="400" step="1" value="350">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">Setpoint C<sub>A</sub> (mol/L)</span>
+                            <span class="slider-value" id="c-sp-val">0.50</span>
+                        </div>
+                        <input type="range" id="c-sp" min="0.1" max="1" step="0.01" value="0.5">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">PV Noise σ<sub>T</sub> (K)</span>
+                            <span class="slider-value" id="noise-t-val">0.000</span>
+                        </div>
+                        <input type="range" id="noise-t" min="0" max="5" step="0.001" value="0">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">PV Noise σ<sub>CA</sub> (mol/L)</span>
+                            <span class="slider-value" id="noise-c-val">0.000</span>
+                        </div>
+                        <input type="range" id="noise-c" min="0" max="0.05" step="0.001" value="0">
+                    </div>
+                </div>
+
+                <!-- MIMO MPC Tuning -->
+                <div class="panel-section mpc-section is-bypassed" id="mpc-panel">
+                    <h3><i class="fas fa-microchip"></i> MIMO MPC Controller</h3>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">Horizon H<sub>p</sub> (s)</span>
+                            <span class="slider-value" id="mpc-horizon-val">0.60 s</span>
+                        </div>
+                        <input type="range" id="mpc-horizon" min="0.4" max="1.2" step="0.05" value="0.6">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">Temp Weight w<sub>T</sub></span>
+                            <span class="slider-value" id="mpc-wt-val">1.0</span>
+                        </div>
+                        <input type="range" id="mpc-wt" min="0.2" max="5" step="0.1" value="1">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">Conc Weight w<sub>CA</sub></span>
+                            <span class="slider-value" id="mpc-wca-val">1.0</span>
+                        </div>
+                        <input type="range" id="mpc-wca" min="0.2" max="5" step="0.1" value="1">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-header">
+                            <span class="slider-label">Move Suppression λ</span>
+                            <span class="slider-value" id="mpc-lambda-val">0.50</span>
+                        </div>
+                        <input type="range" id="mpc-lambda" min="0.1" max="3" step="0.05" value="0.5">
+                    </div>
+                    <p class="hint">Jointly optimizes T<sub>c</sub> and q every 20 ms with Jacobian sensitivities, DARE terminal cost, and disturbance offset observer.</p>
                 </div>
 
                 <!-- Temperature PID -->
-                <div class="panel-section pid-temp-section">
+                <div class="panel-section pid-temp-section" id="pid-temp-panel">
                     <h3><i class="fas fa-thermometer-half"></i> Temperature PID → Coolant T<sub>c</sub></h3>
                     <div class="slider-group">
                         <div class="slider-header">
@@ -110,13 +182,6 @@
                     </div>
                     <div class="slider-group">
                         <div class="slider-header">
-                            <span class="slider-label">Setpoint T (K)</span>
-                            <span class="slider-value" id="t-sp-val">350.0</span>
-                        </div>
-                        <input type="range" id="t-sp" min="300" max="400" step="1" value="350">
-                    </div>
-                    <div class="slider-group">
-                        <div class="slider-header">
                             <span class="slider-label">Coolant Bias T<sub>c0</sub> (K)</span>
                             <span class="slider-value" id="tc-bias-val">300</span>
                         </div>
@@ -138,13 +203,6 @@
                     </div>
                     <div class="slider-group">
                         <div class="slider-header">
-                            <span class="slider-label">PV Noise σ (K)</span>
-                            <span class="slider-value" id="noise-t-val">0.000</span>
-                        </div>
-                        <input type="range" id="noise-t" min="0" max="5" step="0.001" value="0">
-                    </div>
-                    <div class="slider-group">
-                        <div class="slider-header">
                             <span class="slider-label">α — D Filter (0 = off)</span>
                             <span class="slider-value" id="t-alpha-val">0.00</span>
                         </div>
@@ -157,7 +215,7 @@
                 </div>
 
                 <!-- Concentration PID -->
-                <div class="panel-section pid-conc-section">
+                <div class="panel-section pid-conc-section" id="pid-conc-panel">
                     <h3><i class="fas fa-flask"></i> Concentration PID → Feed q</h3>
                     <div class="slider-group">
                         <div class="slider-header">
@@ -182,13 +240,6 @@
                     </div>
                     <div class="slider-group">
                         <div class="slider-header">
-                            <span class="slider-label">Setpoint C<sub>A</sub> (mol/L)</span>
-                            <span class="slider-value" id="c-sp-val">0.50</span>
-                        </div>
-                        <input type="range" id="c-sp" min="0.1" max="1" step="0.01" value="0.5">
-                    </div>
-                    <div class="slider-group">
-                        <div class="slider-header">
                             <span class="slider-label">Feed Bias q<sub>0</sub></span>
                             <span class="slider-value" id="q-bias-val">100</span>
                         </div>
@@ -207,13 +258,6 @@
                             <span class="slider-value" id="c-gamma-val">0.00</span>
                         </div>
                         <input type="range" id="c-gamma" min="0" max="1" step="0.05" value="0">
-                    </div>
-                    <div class="slider-group">
-                        <div class="slider-header">
-                            <span class="slider-label">PV Noise σ (mol/L)</span>
-                            <span class="slider-value" id="noise-c-val">0.000</span>
-                        </div>
-                        <input type="range" id="noise-c" min="0" max="0.05" step="0.001" value="0">
                     </div>
                     <div class="slider-group">
                         <div class="slider-header">
@@ -324,13 +368,13 @@
 
                 <!-- Model -->
                 <div class="panel-section">
-                    <div class="formula-box">
+                    <div class="formula-box" id="sidebar-formula">
                         <span class="formula-label">Two-Loop Control</span>
                         T-loop: T<sub>c</sub> = PID<sub>T</sub>(T<sub>sp</sub> − T)<br>
                         C<sub>A</sub>-loop: q = PID<sub>CA</sub>(C<sub>A,sp</sub> − C<sub>A</sub>)
                     </div>
-                    <div class="info-box" style="margin-top:0.75rem;">
-                        <strong>Decentralized PID.</strong> The loops interact — coolant temperature and feed flow both affect T and C<sub>A</sub>. Try changing one setpoint and watch the other loop compensate.
+                    <div class="info-box" id="sidebar-info" style="margin-top:0.75rem;">
+                        <strong>Decentralized PID.</strong> The loops interact — coolant temperature and feed flow both affect T and C<sub>A</sub>. Try changing one setpoint and watch the other loop compensate, or switch to MPC (MIMO).
                     </div>
                 </div>
             </div>
@@ -376,17 +420,23 @@
                             <text x="66" y="174" fill="#f87171" font-size="11" font-family="Inter, sans-serif" font-weight="600">T</text>
                             <text x="424" y="174" fill="#38bdf8" font-size="11" font-family="Inter, sans-serif" font-weight="600">CA</text>
 
-                            <!-- ===== PID blocks ===== -->
+                            <!-- Mode indicator badge -->
                             <g>
-                                <rect x="20" y="296" width="124" height="74" rx="10" fill="#111827" stroke="#ef4444" stroke-width="2"/>
+                                <rect x="18" y="18" width="186" height="28" rx="7" fill="rgba(15,23,42,0.9)" stroke="#334155" stroke-width="1"/>
+                                <text id="cstrc-mode-badge" x="111" y="36" fill="#38bdf8" font-size="10.5" font-family="JetBrains Mono, monospace" font-weight="700" text-anchor="middle">MODE: DUAL PID</text>
+                            </g>
+
+                            <!-- ===== Controller blocks ===== -->
+                            <g>
+                                <rect id="cstrc-t-ctrl-box" x="20" y="296" width="124" height="74" rx="10" fill="#111827" stroke="#ef4444" stroke-width="2"/>
                                 <text x="82" y="318" fill="#f87171" font-size="9" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">TEMPERATURE</text>
-                                <text x="82" y="343" fill="#ef4444" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
+                                <text id="cstrc-t-ctrl-name" x="82" y="343" fill="#ef4444" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
                                 <text x="82" y="362" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">Tc out</text>
                             </g>
                             <g>
-                                <rect x="496" y="86" width="124" height="74" rx="10" fill="#111827" stroke="#0ea5e9" stroke-width="2"/>
+                                <rect id="cstrc-ca-ctrl-box" x="496" y="86" width="124" height="74" rx="10" fill="#111827" stroke="#0ea5e9" stroke-width="2"/>
                                 <text x="558" y="108" fill="#38bdf8" font-size="8.5" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">CONCENTRATION</text>
-                                <text x="558" y="133" fill="#0ea5e9" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
+                                <text id="cstrc-ca-ctrl-name" x="558" y="133" fill="#0ea5e9" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
                                 <text x="558" y="152" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">q out</text>
                             </g>
 
@@ -472,15 +522,15 @@
                         <button class="chart-tab" data-chart="conc"><i class="fas fa-flask"></i> Concentration Loop</button>
                     </div>
                     <div id="tab-temp">
-                        <div class="chart-caption"><span class="tag-pv">PV</span> Reactor Temperature T — controlled variable</div>
+                        <div class="chart-caption"><span class="tag-pv">PV</span><span>Reactor Temperature T — controlled variable</span></div>
                         <div id="chart-temp" class="chart-plot stacked"></div>
-                        <div class="chart-caption"><span class="tag-mv">MV</span> Coolant Temperature T<sub>c</sub> — manipulated by the T-loop</div>
+                        <div class="chart-caption"><span class="tag-mv">MV</span><span>Coolant Temperature T<sub>c</sub> — manipulated variable</span></div>
                         <div id="chart-tc" class="chart-plot stacked"></div>
                     </div>
                     <div id="tab-conc" style="display:none;">
-                        <div class="chart-caption"><span class="tag-pv">PV</span> Concentration C<sub>A</sub> — controlled variable</div>
+                        <div class="chart-caption"><span class="tag-pv">PV</span><span>Concentration C<sub>A</sub> — controlled variable</span></div>
                         <div id="chart-conc" class="chart-plot stacked"></div>
-                        <div class="chart-caption"><span class="tag-mv">MV</span> Feed Flow q — manipulated by the C<sub>A</sub>-loop</div>
+                        <div class="chart-caption"><span class="tag-mv">MV</span><span>Feed Flow q — manipulated variable</span></div>
                         <div id="chart-q" class="chart-plot stacked"></div>
                     </div>
                 </div>
@@ -593,11 +643,26 @@
                     <p><strong>Anti-reset windup:</strong> when the actuator saturates, back-calculation bleeds the integral by the over-drive I ← I + (Δt/T<sub>t</sub>)(u<sub>sat</sub> − u), so I settles at the value that holds the actuator on its limit instead of accumulating error. It is robust to noisy PVs (unlike an error-sign freeze test), and the integral is always kept within its own limits. Disable it to observe windup.</p>
                     <p><strong>Derivative filter (α):</strong> D<sub>f</sub>[k] = a·D<sub>f</sub>[k−1] + (1−a)·D<sub>raw</sub>[k] with a = exp(−Δt/τ) and τ set from α. α = 0 disables filtering; larger α smooths the derivative (useful with noisy sensors). Because the filter is defined by a physical time constant τ (not a fixed per-sample weight), the same α gives the same smoothing at every integration step.</p>
                 </div>
+
+                <div class="docs-card">
+                    <h3>Multivariable MPC (MIMO) <span class="badge-eq two-dof">MPC</span></h3>
+                    <div class="equation">
+                        <span class="eq-label">Receding-horizon optimal control (T<sub>s</sub> = 20 ms)</span>
+                        min<sub>u(·)</sub> Σ<sub>k=1..N−1</sub> [ w<sub>CA</sub>(e<sub>CA,k</sub>/s<sub>CA</sub>)² + w<sub>T</sub>(e<sub>T,k</sub>/s<sub>T</sub>)² ] + e<sub>N</sub><sup>⊤</sup>P<sub>DARE</sub>e<sub>N</sub> + λ Σ<sub>b</sub> ||Δu<sub>b</sub>/s<sub>u</sub>||²
+                    </div>
+                    <div class="equation">
+                        <span class="eq-label">Constraints &amp; disturbance rejection</span>
+                        250 ≤ T<sub>c</sub> ≤ 400 K, &nbsp; 10 ≤ q ≤ 300 m³/s, &nbsp; x̂<sub>k+1</sub> = F(x̂<sub>k</sub>, u<sub>k</sub>) + d̂<sub>step</sub>
+                        <span class="eq-note">Linearizes the nonlinear CSTR Jacobian along the predicted trajectory, solves a constrained Active-Set Box QP with an infinite-horizon DARE terminal penalty, and estimates unmeasured disturbances d̂<sub>step</sub> for offset-free tracking.</span>
+                    </div>
+                    <p><strong>Why MIMO MPC here?</strong> Unlike decentralized PID, MPC accounts directly for strong cross-coupling between T and C<sub>A</sub>, respects valve limits without windup, pre-emptively throttles T<sub>c</sub> before exothermic ignition (e.g. near T = 360 K), and handles difficult operating points (including sub-feed temperatures like 338 K where the T-loop RGA flips sign).</p>
+                </div>
             </div>
         </section>
     </div>
 
     <script src="js/pid-controller.js"></script>
+    <script src="js/mpc-controller.js"></script>
     <script src="js/cstr-control.js"></script>
     <script>
         document.getElementById('mobile-menu-btn').addEventListener('click', function() {
