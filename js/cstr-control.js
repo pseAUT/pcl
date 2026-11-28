@@ -30,6 +30,10 @@ class CSTRControlSimulator {
         this.simTime = 0;
         this.tEnd = 60;               // simulation time (s) — t_end box
         this.mode = 'pid';            // 'pid' | 'mpc'
+        this.tempAuto = true;         // true = Auto (PID), false = Manual (fixed/slider Tc)
+        this.concAuto = true;         // true = Auto (PID), false = Manual (fixed/slider q)
+        this.manualTc = this.tcBias;
+        this.manualQ = this.qBias;
 
         this.CA = this.params.ca0;
         this.T = this.params.t0;
@@ -93,6 +97,7 @@ class CSTRControlSimulator {
         this.resetBtn = document.getElementById('reset-btn');
         this.speedBtns = document.querySelectorAll('.speed-btn');
         this.modeBtns = document.querySelectorAll('.mode-btn');
+        this.loopModeBtns = document.querySelectorAll('.loop-mode-btn');
         this.chartTabs = document.querySelectorAll('.chart-tab');
         this.currentChart = 'temp';
         this.tendInput = document.getElementById('tend');
@@ -100,6 +105,10 @@ class CSTRControlSimulator {
         this.mpcPanel = document.getElementById('mpc-panel');
         this.pidTempPanel = document.getElementById('pid-temp-panel');
         this.pidConcPanel = document.getElementById('pid-conc-panel');
+        this.tManualSlider = document.getElementById('t-manual');
+        this.tManualVal = document.getElementById('t-manual-val');
+        this.cManualSlider = document.getElementById('c-manual');
+        this.cManualVal = document.getElementById('c-manual-val');
         this.sidebarFormula = document.getElementById('sidebar-formula');
         this.sidebarInfo = document.getElementById('sidebar-info');
         this.modeBadge = document.getElementById('cstrc-mode-badge');
@@ -199,9 +208,22 @@ class CSTRControlSimulator {
         if (this.pidLayer) this.pidLayer.classList.toggle('schematic-layer-hidden', isMpc);
         if (this.mpcLayer) this.mpcLayer.classList.toggle('schematic-layer-hidden', !isMpc);
 
+        if (this.tCtrlName) this.tCtrlName.textContent = isMpc ? 'MPC' : (this.tempAuto ? 'PID' : 'MAN');
+        if (this.caCtrlName) this.caCtrlName.textContent = isMpc ? 'MPC' : (this.concAuto ? 'PID' : 'MAN');
         if (this.modeBadge) {
-            this.modeBadge.textContent = isMpc ? 'MODE: MIMO MPC' : 'MODE: DUAL PID';
-            this.modeBadge.setAttribute('fill', isMpc ? '#10b981' : '#38bdf8');
+            if (isMpc) {
+                this.modeBadge.textContent = 'MODE: MIMO MPC';
+                this.modeBadge.setAttribute('fill', '#10b981');
+            } else if (!this.tempAuto && !this.concAuto) {
+                this.modeBadge.textContent = 'MODE: MANUAL';
+                this.modeBadge.setAttribute('fill', '#f59e0b');
+            } else if (!this.tempAuto || !this.concAuto) {
+                this.modeBadge.textContent = 'MODE: PID / MAN';
+                this.modeBadge.setAttribute('fill', '#f59e0b');
+            } else {
+                this.modeBadge.textContent = 'MODE: DUAL PID';
+                this.modeBadge.setAttribute('fill', '#38bdf8');
+            }
         }
         if (this.sidebarFormula) {
             this.sidebarFormula.innerHTML = isMpc
@@ -242,6 +264,58 @@ class CSTRControlSimulator {
         }
     }
 
+    setLoopMode(loop, lmode) {
+        const isAuto = lmode !== 'manual';
+        if (loop === 'temp') {
+            if (isAuto === this.tempAuto) return;
+            this.tempAuto = isAuto;
+            if (!isAuto) {
+                // Bumpless Auto -> Manual: hold current Tc on slider
+                this.manualTc = Math.max(this.tcMin, Math.min(this.tcMax, this.Tc));
+                if (this.tManualSlider) this.tManualSlider.value = String(this.manualTc);
+                if (this.tManualVal) this.tManualVal.textContent = this.manualTc.toFixed(1);
+            } else {
+                // Bumpless Manual -> Auto: seed T-PID integral from current Tc
+                this.tempController.reset();
+                const tP = this.tempController.kp * (this.tempController.beta * this.tempSP - this.T);
+                this.tempController.integral = Math.max(
+                    this.tempController.iMin,
+                    Math.min(this.tempController.iMax, this.Tc - this.tcBias - tP)
+                );
+                this.tempController.prevPv = this.T;
+                this.tempController.prevSP = this.tempSP;
+            }
+            if (this.pidTempPanel) this.pidTempPanel.classList.toggle('is-manual', !isAuto);
+        } else if (loop === 'conc') {
+            if (isAuto === this.concAuto) return;
+            this.concAuto = isAuto;
+            if (!isAuto) {
+                // Bumpless Auto -> Manual: hold current q on slider
+                this.manualQ = Math.max(this.qMin, Math.min(this.qMax, this.q));
+                if (this.cManualSlider) this.cManualSlider.value = String(Math.round(this.manualQ));
+                if (this.cManualVal) this.cManualVal.textContent = Math.round(this.manualQ).toString();
+            } else {
+                // Bumpless Manual -> Auto: seed CA-PID integral from current q
+                this.concController.reset();
+                const cP = this.concController.kp * (this.concController.beta * this.concSP - this.CA);
+                this.concController.integral = Math.max(
+                    this.concController.iMin,
+                    Math.min(this.concController.iMax, this.q - this.qBias - cP)
+                );
+                this.concController.prevPv = this.CA;
+                this.concController.prevSP = this.concSP;
+            }
+            if (this.pidConcPanel) this.pidConcPanel.classList.toggle('is-manual', !isAuto);
+        }
+
+        this.loopModeBtns.forEach(btn => {
+            if (btn.dataset.loop === loop) {
+                btn.classList.toggle('active', btn.dataset.lmode === (isAuto ? 'auto' : 'manual'));
+            }
+        });
+        this.setMode(this.mode, true); // refresh SVG badge & controller labels
+    }
+
     bindEvents() {
         // Shared Setpoints & Sensor Noise (active in both modes)
         this.bind('t-sp', v => { this.tempSP = v; if (!this.running) this.recordPendingSetpoint(); }, v => v.toFixed(1));
@@ -254,6 +328,10 @@ class CSTRControlSimulator {
         this.bind('mpc-wt', v => { this.mpc.setTuning({ wT: v }); }, v => v.toFixed(1));
         this.bind('mpc-wca', v => { this.mpc.setTuning({ wCA: v }); }, v => v.toFixed(1));
         this.bind('mpc-lambda', v => { this.mpc.setTuning({ moveWeight: v }); }, v => v.toFixed(2));
+
+        // Manual MV sliders (active when respective loop is in Manual)
+        this.bind('t-manual', v => { this.manualTc = v; if (!this.tempAuto && this.mode === 'pid') this.Tc = v; }, v => v.toFixed(1));
+        this.bind('c-manual', v => { this.manualQ = v; if (!this.concAuto && this.mode === 'pid') this.q = v; }, v => v.toFixed(0));
 
         // Temperature controller (Dual PID)
         this.bind('t-kp', v => { this.tempController.kp = v; }, v => v.toFixed(2));
@@ -297,6 +375,10 @@ class CSTRControlSimulator {
 
         this.modeBtns.forEach(btn => {
             btn.addEventListener('click', () => this.setMode(btn.dataset.mode));
+        });
+
+        this.loopModeBtns.forEach(btn => {
+            btn.addEventListener('click', () => this.setLoopMode(btn.dataset.loop, btn.dataset.lmode));
         });
 
         // t_end is a text box: commit the typed value on Enter (and on blur).
@@ -404,9 +486,13 @@ class CSTRControlSimulator {
             }
             this.mpcTickCount++;
         } else {
-            // Dual PID controllers sample the (noisy) measurements (zero-order hold).
-            this.Tc = this.tempController.update(this.tempSP, Tmeas, this.dt);
-            this.q = this.concController.update(this.concSP, CAmeas, this.dt);
+            // Dual PID controllers (or Manual MV override per loop)
+            this.Tc = this.tempAuto
+                ? this.tempController.update(this.tempSP, Tmeas, this.dt)
+                : this.manualTc;
+            this.q = this.concAuto
+                ? this.concController.update(this.concSP, CAmeas, this.dt)
+                : this.manualQ;
         }
 
         const [CA, T] = this.rk4(this.CA, this.T, this.Tc, this.q, this.dt);
@@ -430,8 +516,8 @@ class CSTRControlSimulator {
         this.T = this.params.t0;
         this.tempController.reset();
         this.concController.reset();
-        this.Tc = this.tempController.bias;
-        this.q = this.concController.bias;
+        this.Tc = this.tempAuto ? this.tempController.bias : this.manualTc;
+        this.q = this.concAuto ? this.concController.bias : this.manualQ;
         this.mpcTickCount = 0;
         this.mpc.setParams(this.params);
         this.mpc.reset(this.CA, this.T, this.q, this.Tc);

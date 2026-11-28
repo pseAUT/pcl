@@ -2494,9 +2494,65 @@ textarea {
     .solve-btn,
     .mode-tab,
     .mode-btn,
+    .loop-mode-btn,
     input,
     select,
     textarea {
         transition: none;
     }
+}
+
+/* Per-loop Auto / Manual switch inside PID sections */
+.loop-mode-row {
+    display: flex;
+    gap: 0.35rem;
+    margin-bottom: 0.65rem;
+}
+
+.loop-mode-btn {
+    flex: 1;
+    padding: 0.35rem 0.5rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--text-muted);
+    transition: all 0.18s ease;
+}
+
+.loop-mode-btn:hover {
+    border-color: var(--primary);
+    color: var(--text-primary);
+}
+
+.loop-mode-btn.active[data-lmode="auto"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+.loop-mode-btn.active[data-lmode="manual"] {
+    background: #f59e0b;
+    border-color: #f59e0b;
+    color: #111827;
+}
+
+.manual-mv-box {
+    display: none;
+    padding: 0.5rem 0.6rem;
+    margin-bottom: 0.6rem;
+    border-radius: var(--radius-sm);
+    border: 1px dashed rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.08);
+}
+
+.panel-section.is-manual .manual-mv-box {
+    display: block;
+}
+
+.panel-section.is-manual .pid-gains-group {
+    opacity: 0.42;
+    pointer-events: none;
 }

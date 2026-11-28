@@ -159,6 +159,20 @@
                 <!-- Temperature PID -->
                 <div class="panel-section pid-temp-section" id="pid-temp-panel">
                     <h3><i class="fas fa-thermometer-half"></i> Temperature PID → Coolant T<sub>c</sub></h3>
+                    <div class="loop-mode-row">
+                        <button class="loop-mode-btn active" data-loop="temp" data-lmode="auto">Auto</button>
+                        <button class="loop-mode-btn" data-loop="temp" data-lmode="manual">Manual</button>
+                    </div>
+                    <div class="manual-mv-box" id="t-manual-box">
+                        <div class="slider-group" style="margin-bottom:0;">
+                            <div class="slider-header">
+                                <span class="slider-label">Manual Coolant T<sub>c</sub> (K)</span>
+                                <span class="slider-value" id="t-manual-val">300.0</span>
+                            </div>
+                            <input type="range" id="t-manual" min="250" max="400" step="0.5" value="300">
+                        </div>
+                    </div>
+                    <div class="pid-gains-group">
                     <div class="slider-group">
                         <div class="slider-header">
                             <span class="slider-label">Kp</span>
@@ -212,11 +226,26 @@
                         <input type="checkbox" id="t-aw" checked>
                         <span>Anti-reset windup (back-calculation)</span>
                     </label>
+                    </div>
                 </div>
 
                 <!-- Concentration PID -->
                 <div class="panel-section pid-conc-section" id="pid-conc-panel">
                     <h3><i class="fas fa-flask"></i> Concentration PID → Feed q</h3>
+                    <div class="loop-mode-row">
+                        <button class="loop-mode-btn active" data-loop="conc" data-lmode="auto">Auto</button>
+                        <button class="loop-mode-btn" data-loop="conc" data-lmode="manual">Manual</button>
+                    </div>
+                    <div class="manual-mv-box" id="c-manual-box">
+                        <div class="slider-group" style="margin-bottom:0;">
+                            <div class="slider-header">
+                                <span class="slider-label">Manual Feed q (L/min)</span>
+                                <span class="slider-value" id="c-manual-val">100</span>
+                            </div>
+                            <input type="range" id="c-manual" min="10" max="300" step="1" value="100">
+                        </div>
+                    </div>
+                    <div class="pid-gains-group">
                     <div class="slider-group">
                         <div class="slider-header">
                             <span class="slider-label">Kp</span>
@@ -270,6 +299,7 @@
                         <input type="checkbox" id="c-aw" checked>
                         <span>Anti-reset windup (back-calculation)</span>
                     </label>
+                    </div>
                 </div>
 
                 <!-- Disturbances -->
