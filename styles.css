@@ -1745,6 +1745,12 @@ input[type="range"]::-moz-range-thumb {
     max-height: 320px;
 }
 
+/* Schematic layers swapped by the control-mode selector:
+   Dual PID = two SISO controller blocks, MPC = one MIMO block. */
+.schematic-layer-hidden {
+    display: none;
+}
+
 #cstrc-agitator {
     transform-box: view-box;
     transform-origin: 335px 285px;

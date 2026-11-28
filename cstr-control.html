@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
@@ -408,36 +408,41 @@
                             </defs>
 
                             <!-- ===== Signal lines (behind everything) ===== -->
-                            <!-- T measurement: reactor -> T PID -->
-                            <path d="M 250 180 L 60 180 L 60 290" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwRed)"/>
-                            <!-- T control: T PID -> coolant valve -->
-                            <path d="M 144 340 L 160 340 L 160 330 L 170 330" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwRed)"/>
-                            <!-- CA measurement: reactor -> CA PID -->
-                            <path d="M 420 180 L 560 180 L 560 166" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwBlue)"/>
-                            <!-- CA control: CA PID -> feed valve -->
-                            <path d="M 496 123 L 470 123 L 470 44 L 318 44" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwBlue)"/>
+                            <!-- T measurement: reactor -> controller (same tap in both modes) -->
+                            <path d="M 250 180 L 60 180 L 60 292" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwRed)"/>
+                            <!-- Final control leg into the feed valve (q, both modes) -->
+                            <path d="M 470 44 L 318 44" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwBlue)"/>
 
                             <text x="66" y="174" fill="#f87171" font-size="11" font-family="Inter, sans-serif" font-weight="600">T</text>
                             <text x="424" y="174" fill="#38bdf8" font-size="11" font-family="Inter, sans-serif" font-weight="600">CA</text>
 
                             <!-- Mode indicator badge -->
                             <g>
-                                <rect x="18" y="18" width="186" height="28" rx="7" fill="rgba(15,23,42,0.9)" stroke="#334155" stroke-width="1"/>
-                                <text id="cstrc-mode-badge" x="111" y="36" fill="#38bdf8" font-size="10.5" font-family="JetBrains Mono, monospace" font-weight="700" text-anchor="middle">MODE: DUAL PID</text>
+                                <rect x="480" y="18" width="154" height="28" rx="7" fill="rgba(15,23,42,0.9)" stroke="#334155" stroke-width="1"/>
+                                <text id="cstrc-mode-badge" x="557" y="36" fill="#38bdf8" font-size="10.5" font-family="JetBrains Mono, monospace" font-weight="700" text-anchor="middle">MODE: DUAL PID</text>
                             </g>
 
-                            <!-- ===== Controller blocks ===== -->
-                            <g>
-                                <rect id="cstrc-t-ctrl-box" x="20" y="296" width="124" height="74" rx="10" fill="#111827" stroke="#ef4444" stroke-width="2"/>
-                                <text x="82" y="318" fill="#f87171" font-size="9" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">TEMPERATURE</text>
-                                <text id="cstrc-t-ctrl-name" x="82" y="343" fill="#ef4444" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
-                                <text x="82" y="362" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">Tc out</text>
-                            </g>
-                            <g>
-                                <rect id="cstrc-ca-ctrl-box" x="496" y="86" width="124" height="74" rx="10" fill="#111827" stroke="#0ea5e9" stroke-width="2"/>
-                                <text x="558" y="108" fill="#38bdf8" font-size="8.5" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">CONCENTRATION</text>
-                                <text id="cstrc-ca-ctrl-name" x="558" y="133" fill="#0ea5e9" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
-                                <text x="558" y="152" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">q out</text>
+                            <!-- ===== Dual PID: two independent SISO loops ===== -->
+                            <g id="cstrc-pid-layer">
+                                <!-- T control: T PID -> coolant valve -->
+                                <path d="M 144 340 L 160 340 L 160 330 L 176 330" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwRed)"/>
+                                <!-- CA measurement: reactor -> CA PID -->
+                                <path d="M 420 180 L 560 180 L 560 166" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwBlue)"/>
+                                <!-- CA control: CA PID -> feed valve -->
+                                <path d="M 496 123 L 470 123 L 470 44" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4"/>
+
+                                <g>
+                                    <rect id="cstrc-t-ctrl-box" x="20" y="296" width="124" height="74" rx="10" fill="#111827" stroke="#ef4444" stroke-width="2"/>
+                                    <text x="82" y="318" fill="#f87171" font-size="9" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">TEMPERATURE</text>
+                                    <text id="cstrc-t-ctrl-name" x="82" y="343" fill="#ef4444" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
+                                    <text x="82" y="362" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">Tc out</text>
+                                </g>
+                                <g>
+                                    <rect id="cstrc-ca-ctrl-box" x="496" y="86" width="124" height="74" rx="10" fill="#111827" stroke="#0ea5e9" stroke-width="2"/>
+                                    <text x="558" y="108" fill="#38bdf8" font-size="8.5" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">CONCENTRATION</text>
+                                    <text id="cstrc-ca-ctrl-name" x="558" y="133" fill="#0ea5e9" font-size="16" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">PID</text>
+                                    <text x="558" y="152" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">q out</text>
+                                </g>
                             </g>
 
                             <!-- ===== Reactor ===== -->
@@ -476,7 +481,7 @@
                             <polygon points="238,323 250,330 238,337" fill="#38bdf8"/>
                             <rect id="cstrc-coolant-valve" x="176" y="314" width="44" height="28" rx="4" fill="#38bdf8" stroke="#0369a1" stroke-width="1.5" opacity="1"/>
                             <text x="198" y="334" fill="#06283d" font-size="11" font-family="Inter, sans-serif" text-anchor="middle" font-weight="700">Tc</text>
-                            <text id="cstrc-tc-label" x="150" y="356" fill="#38bdf8" font-size="11" font-family="JetBrains Mono, monospace">Tc = 300 K</text>
+                            <text id="cstrc-tc-label" x="204" y="372" fill="#38bdf8" font-size="11" font-family="JetBrains Mono, monospace">Tc = 300 K</text>
 
                             <!-- Coolant out: jacket -> out (top-right) -->
                             <rect x="420" y="103" width="60" height="14" rx="3" fill="url(#metalGrad2)" stroke="#334155" stroke-width="1"/>
@@ -495,6 +500,24 @@
                                 <rect x="128" y="206" width="112" height="60" rx="8" fill="rgba(15,23,42,0.9)" stroke="#334155" stroke-width="1"/>
                                 <text x="184" y="230" fill="#f8fafc" font-size="12" font-family="JetBrains Mono, monospace" text-anchor="middle" id="cstrc-t-readout">T = 324.5 K</text>
                                 <text x="184" y="252" fill="#f8fafc" font-size="12" font-family="JetBrains Mono, monospace" text-anchor="middle" id="cstrc-ca-readout">CA = 0.877</text>
+                            </g>
+
+                            <!-- ===== MIMO MPC: a single multivariable controller, 2 inputs / 2 outputs ===== -->
+                            <g id="cstrc-mpc-layer" class="schematic-layer-hidden">
+                                <!-- CA measurement: reactor -> MIMO controller -->
+                                <path d="M 420 180 L 452 180 L 452 400 L 185 400 L 185 352 L 148 352" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwBlue)"/>
+                                <!-- q control: MIMO controller -> feed valve -->
+                                <path d="M 30 296 L 30 10 L 470 10 L 470 44" fill="none" stroke="#0ea5e9" stroke-width="1.6" stroke-dasharray="5,4"/>
+                                <!-- Tc control: MIMO controller -> coolant valve -->
+                                <path d="M 146 330 L 176 330" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arwRed)"/>
+
+                                <g>
+                                    <rect x="20" y="296" width="126" height="80" rx="10" fill="#111827" stroke="#10b981" stroke-width="2"/>
+                                    <text x="83" y="314" fill="#34d399" font-size="8.5" font-family="Inter, sans-serif" text-anchor="middle" letter-spacing="1">CONTROLLER</text>
+                                    <text x="83" y="336" fill="#10b981" font-size="15.5" font-family="Inter, sans-serif" text-anchor="middle" font-weight="800">MIMO MPC</text>
+                                    <text x="83" y="353" fill="#94a3b8" font-size="9" font-family="JetBrains Mono, monospace" text-anchor="middle">in: T, CA</text>
+                                    <text x="83" y="369" font-size="9" font-family="JetBrains Mono, monospace" text-anchor="middle"><tspan fill="#f87171">out: Tc</tspan><tspan fill="#64748b"> &#183; </tspan><tspan fill="#38bdf8">q</tspan></text>
+                                </g>
                             </g>
 
                             <!-- Legend -->
