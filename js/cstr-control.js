@@ -1,9 +1,12 @@
 // ============================================
-// CSTR Closed-Loop Control - Two Decentralized PIDs
-//   Temperature loop      -> manipulates coolant temperature Tc
-//   Concentration loop    -> manipulates feed flow rate q
-// Real-time simulation (like the PID tank example).
-// PIDController (2-DOF + anti-windup) is provided by js/pid-controller.js
+// CSTR Closed-Loop Control - Dual 2-DOF PID & MIMO MPC
+//   Dual PID mode:
+//     Temperature loop   -> manipulates coolant temperature Tc
+//     Concentration loop -> manipulates feed flow rate q
+//   MPC mode:
+//     Multivariable receding-horizon controller manipulates [q, Tc] jointly
+// PIDController is provided by js/pid-controller.js
+// CSTRMPC is provided by js/mpc-controller.js
 // ============================================
 
 class CSTRControlSimulator {
@@ -26,6 +29,7 @@ class CSTRControlSimulator {
         this.running = false;
         this.simTime = 0;
         this.tEnd = 60;               // simulation time (s) — t_end box
+        this.mode = 'pid';            // 'pid' | 'mpc'
 
         this.CA = this.params.ca0;
         this.T = this.params.t0;
@@ -35,31 +39,49 @@ class CSTRControlSimulator {
         this.noiseT = 0;     // std-dev of temperature sensor noise (K)
         this.noiseCA = 0;    // std-dev of concentration sensor noise (mol/L)
 
-        this.bufferSize = 4000;
+        // 12000 samples at 0.05 s/sample preserves the full max t_end = 600 s run.
+        this.bufferSize = 12000;
         this.timeData = [];
         this.tData = [];
+        this.spTData = [];
         this.caData = [];
+        this.spCData = [];
         this.tcData = [];
         this.qData = [];
 
         this.animationId = null;
         this.lastFrame = 0;
 
+        // Wide integral bounds match physical actuator spans [250,400] and [10,300]
+        // while anti-reset windup back-calculates saturation cleanly.
         this.tempController = new PIDController({
             kp: 3, ki: 1, kd: 0.3, bias: this.tcBias,
-            min: this.tcMin, max: this.tcMax, iMin: -40, iMax: 40,
-            beta: 1, gamma: 0, antiWindup: true
+            min: this.tcMin, max: this.tcMax, iMin: -200, iMax: 200,
+            beta: 1, gamma: 0, antiWindup: true, dtRef: this.dt
         });
         this.concController = new PIDController({
             kp: 30, ki: 8, kd: 1.5, bias: this.qBias,
-            min: this.qMin, max: this.qMax, iMin: -80, iMax: 80,
-            beta: 1, gamma: 0, antiWindup: true
+            min: this.qMin, max: this.qMax, iMin: -300, iMax: 300,
+            beta: 1, gamma: 0, antiWindup: true, dtRef: this.dt
         });
+        this.mpc = new CSTRMPC({
+            Ts: 0.02,
+            params: this.params,
+            q0: this.qBias,
+            tc0: this.tcBias,
+            qMin: this.qMin,
+            qMax: this.qMax,
+            tcMin: this.tcMin,
+            tcMax: this.tcMax
+        });
+        this.mpcSampleTicks = Math.max(1, Math.round(this.mpc.Ts / this.dt));
+        this.mpcTickCount = 0;
 
         this.initDOM();
         this.bindEvents();
         this.initPlots();
         this.seedTraces();
+        this.setMode('pid', true);
         this.reset();
     }
 
@@ -70,9 +92,19 @@ class CSTRControlSimulator {
         this.runPauseText = document.getElementById('run-pause-text');
         this.resetBtn = document.getElementById('reset-btn');
         this.speedBtns = document.querySelectorAll('.speed-btn');
+        this.modeBtns = document.querySelectorAll('.mode-btn');
         this.chartTabs = document.querySelectorAll('.chart-tab');
         this.currentChart = 'temp';
         this.tendInput = document.getElementById('tend');
+
+        this.mpcPanel = document.getElementById('mpc-panel');
+        this.pidTempPanel = document.getElementById('pid-temp-panel');
+        this.pidConcPanel = document.getElementById('pid-conc-panel');
+        this.sidebarFormula = document.getElementById('sidebar-formula');
+        this.sidebarInfo = document.getElementById('sidebar-info');
+        this.modeBadge = document.getElementById('cstrc-mode-badge');
+        this.tCtrlName = document.getElementById('cstrc-t-ctrl-name');
+        this.caCtrlName = document.getElementById('cstrc-ca-ctrl-name');
 
         this.liquid = document.getElementById('cstrc-liquid');
         this.agitator = document.getElementById('cstrc-agitator');
@@ -138,70 +170,140 @@ class CSTRControlSimulator {
         apply(el.checked);
     }
 
+    commitTend() {
+        if (!this.tendInput) return;
+        const raw = parseFloat(this.tendInput.value);
+        if (!isFinite(raw)) { this.tendInput.value = this.tEnd; return; }
+        const lo = parseFloat(this.tendInput.min);
+        const hi = parseFloat(this.tendInput.max);
+        let v = raw;
+        if (isFinite(lo) && v < lo) v = lo;
+        if (isFinite(hi) && v > hi) v = hi;
+        this.tendInput.value = v;
+        this.tEnd = v;
+        if (this.running && this.simTime >= this.tEnd) this.stopRun();
+    }
+
+    setMode(mode, silent = false) {
+        const nextMode = mode === 'mpc' ? 'mpc' : 'pid';
+        const changed = nextMode !== this.mode;
+        this.mode = nextMode;
+        const isMpc = nextMode === 'mpc';
+
+        this.modeBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === nextMode));
+        if (this.mpcPanel) this.mpcPanel.classList.toggle('is-bypassed', !isMpc);
+        if (this.pidTempPanel) this.pidTempPanel.classList.toggle('is-bypassed', isMpc);
+        if (this.pidConcPanel) this.pidConcPanel.classList.toggle('is-bypassed', isMpc);
+
+        if (this.tCtrlName) this.tCtrlName.textContent = isMpc ? 'MPC' : 'PID';
+        if (this.caCtrlName) this.caCtrlName.textContent = isMpc ? 'MPC' : 'PID';
+        if (this.modeBadge) {
+            this.modeBadge.textContent = isMpc ? 'MODE: MIMO MPC' : 'MODE: DUAL PID';
+            this.modeBadge.setAttribute('fill', isMpc ? '#10b981' : '#38bdf8');
+        }
+        if (this.sidebarFormula) {
+            this.sidebarFormula.innerHTML = isMpc
+                ? '<span class="formula-label">Multivariable MPC</span>Joint min over [q, T<sub>c</sub>] on H<sub>p</sub><br>Subject to [10,300] &amp; [250,400] K'
+                : '<span class="formula-label">Two-Loop Control</span>T-loop: T<sub>c</sub> = PID<sub>T</sub>(T<sub>sp</sub> − T)<br>C<sub>A</sub>-loop: q = PID<sub>CA</sub>(C<sub>A,sp</sub> − C<sub>A</sub>)';
+        }
+        if (this.sidebarInfo) {
+            this.sidebarInfo.innerHTML = isMpc
+                ? '<strong>MIMO MPC.</strong> Uses the coupled nonlinear CSTR model + disturbance observer to coordinate T<sub>c</sub> and q simultaneously and anticipate exothermic runaway.'
+                : '<strong>Decentralized PID.</strong> The loops interact — coolant temperature and feed flow both affect T and C<sub>A</sub>. Try changing one setpoint and watch the other loop compensate, or switch to MPC (MIMO).';
+        }
+
+        if (!silent && changed) {
+            if (isMpc) {
+                this.mpc.setParams(this.params);
+                this.mpc.reset(this.CA, this.T, this.q, this.Tc);
+                this.mpcTickCount = 0;
+            } else {
+                // Bumpless transfer back to Dual PID from current plant/actuator state.
+                this.tempController.reset();
+                const tP = this.tempController.kp * (this.tempController.beta * this.tempSP - this.T);
+                this.tempController.integral = Math.max(
+                    this.tempController.iMin,
+                    Math.min(this.tempController.iMax, this.Tc - this.tcBias - tP)
+                );
+                this.tempController.prevPv = this.T;
+                this.tempController.prevSP = this.tempSP;
+
+                this.concController.reset();
+                const cP = this.concController.kp * (this.concController.beta * this.concSP - this.CA);
+                this.concController.integral = Math.max(
+                    this.concController.iMin,
+                    Math.min(this.concController.iMax, this.q - this.qBias - cP)
+                );
+                this.concController.prevPv = this.CA;
+                this.concController.prevSP = this.concSP;
+            }
+        }
+    }
+
     bindEvents() {
-        // Temperature controller
+        // Shared Setpoints & Sensor Noise (active in both modes)
+        this.bind('t-sp', v => { this.tempSP = v; if (!this.running) this.recordPendingSetpoint(); }, v => v.toFixed(1));
+        this.bind('c-sp', v => { this.concSP = v; if (!this.running) this.recordPendingSetpoint(); }, v => v.toFixed(2));
+        this.bind('noise-t', v => { this.noiseT = v; }, v => v.toFixed(3));
+        this.bind('noise-c', v => { this.noiseCA = v; }, v => v.toFixed(3));
+
+        // MIMO MPC tuning
+        this.bind('mpc-horizon', v => { this.mpc.setTuning({ horizonSec: v }); }, v => v.toFixed(2) + ' s');
+        this.bind('mpc-wt', v => { this.mpc.setTuning({ wT: v }); }, v => v.toFixed(1));
+        this.bind('mpc-wca', v => { this.mpc.setTuning({ wCA: v }); }, v => v.toFixed(1));
+        this.bind('mpc-lambda', v => { this.mpc.setTuning({ moveWeight: v }); }, v => v.toFixed(2));
+
+        // Temperature controller (Dual PID)
         this.bind('t-kp', v => { this.tempController.kp = v; }, v => v.toFixed(2));
         this.bind('t-ki', v => { this.tempController.ki = v; }, v => v.toFixed(2));
         this.bind('t-kd', v => { this.tempController.kd = v; }, v => v.toFixed(2));
-        this.bind('t-sp', v => { this.tempSP = v; }, v => v.toFixed(1));
         this.bind('tc-bias', v => { this.tcBias = v; this.tempController.bias = v; }, v => v.toFixed(0));
         this.bind('t-beta', v => { this.tempController.beta = v; }, v => v.toFixed(2));
         this.bind('t-gamma', v => { this.tempController.gamma = v; }, v => v.toFixed(2));
         this.bind('t-alpha', v => { this.tempController.alpha = v; }, v => v.toFixed(2));
-        this.bind('noise-t', v => { this.noiseT = v; }, v => v.toFixed(3));
         this.bindCheckbox('t-aw', v => { this.tempController.antiWindup = v; });
 
-        // Concentration controller
+        // Concentration controller (Dual PID)
         this.bind('c-kp', v => { this.concController.kp = v; }, v => v.toFixed(1));
         this.bind('c-ki', v => { this.concController.ki = v; }, v => v.toFixed(1));
         this.bind('c-kd', v => { this.concController.kd = v; }, v => v.toFixed(2));
-        this.bind('c-sp', v => { this.concSP = v; }, v => v.toFixed(2));
         this.bind('q-bias', v => { this.qBias = v; this.concController.bias = v; }, v => v.toFixed(0));
         this.bind('c-beta', v => { this.concController.beta = v; }, v => v.toFixed(2));
         this.bind('c-gamma', v => { this.concController.gamma = v; }, v => v.toFixed(2));
         this.bind('c-alpha', v => { this.concController.alpha = v; }, v => v.toFixed(2));
-        this.bind('noise-c', v => { this.noiseCA = v; }, v => v.toFixed(3));
         this.bindCheckbox('c-aw', v => { this.concController.antiWindup = v; });
 
         // Disturbances
-        this.bind('cain', v => { this.params.cain = v; }, v => v.toFixed(2));
-        this.bind('ti', v => { this.params.ti = v; }, v => v.toFixed(0));
+        this.bind('cain', v => { this.params.cain = v; this.mpc.setParams(this.params); }, v => v.toFixed(2));
+        this.bind('ti', v => { this.params.ti = v; this.mpc.setParams(this.params); }, v => v.toFixed(0));
 
         // Plant
-        this.bind('vol', v => { this.params.vol = v; }, v => v.toFixed(0));
-        this.bind('ua', v => { this.params.ua = v; }, v => (v / 1000).toFixed(1) + 'k');
-        this.bind('k0', v => { this.params.k0 = Math.pow(10, v); }, v => this.formatExp(Math.pow(10, v)));
-        this.bind('eoverr', v => { this.params.eoverr = v; }, v => v.toFixed(0));
-        this.bind('dhr', v => { this.params.dhr = v; }, v => this.formatExp(v));
-        this.bind('rho', v => { this.params.rho = v; }, v => v.toFixed(0));
-        this.bind('cp', v => { this.params.cp = v; }, v => v.toFixed(3));
+        this.bind('vol', v => { this.params.vol = v; this.mpc.setParams(this.params); }, v => v.toFixed(0));
+        this.bind('ua', v => { this.params.ua = v; this.mpc.setParams(this.params); }, v => (v / 1000).toFixed(1) + 'k');
+        this.bind('k0', v => { this.params.k0 = Math.pow(10, v); this.mpc.setParams(this.params); }, v => this.formatExp(Math.pow(10, v)));
+        this.bind('eoverr', v => { this.params.eoverr = v; this.mpc.setParams(this.params); }, v => v.toFixed(0));
+        this.bind('dhr', v => { this.params.dhr = v; this.mpc.setParams(this.params); }, v => this.formatExp(v));
+        this.bind('rho', v => { this.params.rho = v; this.mpc.setParams(this.params); }, v => v.toFixed(0));
+        this.bind('cp', v => { this.params.cp = v; this.mpc.setParams(this.params); }, v => v.toFixed(3));
 
         // Initial conditions (restart the run)
-        this.bind('ca0', v => { this.params.ca0 = v; }, v => v.toFixed(5), true);
-        this.bind('t0', v => { this.params.t0 = v; }, v => v.toFixed(3), true);
+        this.bind('ca0', v => { this.params.ca0 = v; this.mpc.setParams(this.params); }, v => v.toFixed(5), true);
+        this.bind('t0', v => { this.params.t0 = v; this.mpc.setParams(this.params); }, v => v.toFixed(3), true);
 
         this.runPauseBtn.addEventListener('click', () => this.toggleRunPause());
         this.resetBtn.addEventListener('click', () => this.reset());
 
-        // t_end is a text box: commit the typed value on Enter (and on blur).
-        const commitTend = () => {
-            if (!this.tendInput) return;
-            const raw = parseFloat(this.tendInput.value);
-            if (!isFinite(raw)) { this.tendInput.value = this.tEnd; return; }
-            const lo = parseFloat(this.tendInput.min);
-            const hi = parseFloat(this.tendInput.max);
-            let v = raw;
-            if (isFinite(lo) && v < lo) v = lo;
-            if (isFinite(hi) && v > hi) v = hi;
-            this.tendInput.value = v;
-            this.tEnd = v;
-            // If the run has already passed the new end, stop right away.
-            if (this.running && this.simTime >= this.tEnd) this.stopRun();
-        };
-        this.tendInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); commitTend(); this.tendInput.blur(); }
+        this.modeBtns.forEach(btn => {
+            btn.addEventListener('click', () => this.setMode(btn.dataset.mode));
         });
-        this.tendInput.addEventListener('change', () => commitTend());
+
+        // t_end is a text box: commit the typed value on Enter (and on blur).
+        if (this.tendInput) {
+            this.tendInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); this.commitTend(); this.tendInput.blur(); }
+            });
+            this.tendInput.addEventListener('change', () => this.commitTend());
+        }
 
         this.speedBtns.forEach(btn => {
             btn.addEventListener('click', () => {
@@ -258,30 +360,60 @@ class CSTRControlSimulator {
         ];
     }
 
+    pushHistoryPoint() {
+        this.timeData.push(this.simTime);
+        this.tData.push(this.T);
+        this.spTData.push(this.tempSP);
+        this.caData.push(this.CA);
+        this.spCData.push(this.concSP);
+        this.tcData.push(this.Tc);
+        this.qData.push(this.q);
+        if (this.timeData.length > this.bufferSize) {
+            this.timeData.shift(); this.tData.shift(); this.spTData.shift();
+            this.caData.shift(); this.spCData.shift();
+            this.tcData.shift(); this.qData.shift();
+        }
+    }
+
+    // Add a duplicate-timestamp staircase vertex when setpoints move while paused.
+    recordPendingSetpoint() {
+        const n = this.timeData.length;
+        if (n === 0) return;
+        if (n >= 2 && this.timeData[n - 1] === this.simTime && this.timeData[n - 2] === this.simTime) {
+            this.spTData[n - 1] = this.tempSP;
+            this.spCData[n - 1] = this.concSP;
+            return;
+        }
+        if (this.timeData[n - 1] <= this.simTime) {
+            this.pushHistoryPoint();
+        }
+    }
+
     stepSimulation() {
         // Sensor measurements (optional additive Gaussian noise).
         const Tmeas = this.noiseT > 0 ? this.T + this.noiseT * gaussianNoise() : this.T;
         const CAmeas = this.noiseCA > 0 ? this.CA + this.noiseCA * gaussianNoise() : this.CA;
 
-        // Controllers sample the (noisy) measurements (zero-order hold).
-        this.Tc = this.tempController.update(this.tempSP, Tmeas, this.dt);
-        this.q = this.concController.update(this.concSP, CAmeas, this.dt);
+        if (this.mode === 'mpc') {
+            if (this.mpcTickCount % this.mpcSampleTicks === 0) {
+                const res = this.mpc.update(CAmeas, Tmeas, this.concSP, this.tempSP);
+                this.q = res.q;
+                this.Tc = res.Tc;
+            }
+            this.mpcTickCount++;
+        } else {
+            // Dual PID controllers sample the (noisy) measurements (zero-order hold).
+            this.Tc = this.tempController.update(this.tempSP, Tmeas, this.dt);
+            this.q = this.concController.update(this.concSP, CAmeas, this.dt);
+        }
 
         const [CA, T] = this.rk4(this.CA, this.T, this.Tc, this.q, this.dt);
         this.CA = CA;
         this.T = T;
         this.simTime += this.dt;
 
-        if (this.timeData.length === 0 || this.simTime - this.timeData[this.timeData.length - 1] >= 0.05) {
-            this.timeData.push(this.simTime);
-            this.tData.push(this.T);
-            this.caData.push(this.CA);
-            this.tcData.push(this.Tc);
-            this.qData.push(this.q);
-            if (this.timeData.length > this.bufferSize) {
-                this.timeData.shift(); this.tData.shift(); this.caData.shift();
-                this.tcData.shift(); this.qData.shift();
-            }
+        if (this.timeData.length === 0 || this.simTime - this.timeData[this.timeData.length - 1] >= 0.05 - 1e-9) {
+            this.pushHistoryPoint();
         }
     }
 
@@ -298,7 +430,12 @@ class CSTRControlSimulator {
         this.concController.reset();
         this.Tc = this.tempController.bias;
         this.q = this.concController.bias;
-        this.timeData = []; this.tData = []; this.caData = []; this.tcData = []; this.qData = [];
+        this.mpcTickCount = 0;
+        this.mpc.setParams(this.params);
+        this.mpc.reset(this.CA, this.T, this.q, this.Tc);
+        this.timeData = []; this.tData = []; this.spTData = [];
+        this.caData = []; this.spCData = [];
+        this.tcData = []; this.qData = [];
 
         this.updateCharts();
         this.updateSchematic();
@@ -319,9 +456,12 @@ class CSTRControlSimulator {
     }
 
     toggleRunPause() {
-        // Starting again after the run reached t_end restarts from the origin.
-        if (!this.running && this.tEnd > 0 && this.simTime >= this.tEnd - 1e-9) {
-            this.reset();
+        if (!this.running) {
+            this.commitTend();
+            // Starting again after the run reached t_end restarts from the origin.
+            if (this.tEnd > 0 && this.simTime >= this.tEnd - 1e-9) {
+                this.reset();
+            }
         }
         this.running = !this.running;
         this.setRunButton(this.running);
@@ -336,7 +476,7 @@ class CSTRControlSimulator {
     animate() {
         if (!this.running) return;
         const now = performance.now();
-        const delta = (now - this.lastFrame) / 1000;
+        const delta = Math.min((now - this.lastFrame) / 1000, 0.25);
         this.lastFrame = now;
 
         let steps = Math.floor(delta * this.speed / this.dt);
@@ -394,13 +534,11 @@ class CSTRControlSimulator {
 
     updateCharts() {
         const xr = this.windowRange();
-        const spT = this.timeData.map(() => this.tempSP);
-        const spC = this.timeData.map(() => this.concSP);
 
-        // Each MV chart sits directly below its PV chart.
-        Plotly.update('chart-temp', { x: [this.timeData, this.timeData], y: [this.tData, spT] }, { xaxis: xr });
+        // Each MV chart sits directly below its PV chart; spTData/spCData keep past steps intact.
+        Plotly.update('chart-temp', { x: [this.timeData, this.timeData], y: [this.tData, this.spTData] }, { xaxis: xr });
         Plotly.update('chart-tc', { x: [this.timeData], y: [this.tcData] }, { xaxis: xr });
-        Plotly.update('chart-conc', { x: [this.timeData, this.timeData], y: [this.caData, spC] }, { xaxis: xr });
+        Plotly.update('chart-conc', { x: [this.timeData, this.timeData], y: [this.caData, this.spCData] }, { xaxis: xr });
         Plotly.update('chart-q', { x: [this.timeData], y: [this.qData] }, { xaxis: xr });
     }
 
@@ -484,6 +622,11 @@ class CSTRControlSimulator {
     }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    window.cstrControl = new CSTRControlSimulator();
-});
+if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', () => {
+        window.cstrControl = new CSTRControlSimulator();
+    });
+}
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = CSTRControlSimulator;
+}
