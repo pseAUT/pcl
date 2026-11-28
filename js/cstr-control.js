@@ -103,8 +103,8 @@ class CSTRControlSimulator {
         this.sidebarFormula = document.getElementById('sidebar-formula');
         this.sidebarInfo = document.getElementById('sidebar-info');
         this.modeBadge = document.getElementById('cstrc-mode-badge');
-        this.tCtrlName = document.getElementById('cstrc-t-ctrl-name');
-        this.caCtrlName = document.getElementById('cstrc-ca-ctrl-name');
+        this.pidLayer = document.getElementById('cstrc-pid-layer');
+        this.mpcLayer = document.getElementById('cstrc-mpc-layer');
 
         this.liquid = document.getElementById('cstrc-liquid');
         this.agitator = document.getElementById('cstrc-agitator');
@@ -195,8 +195,10 @@ class CSTRControlSimulator {
         if (this.pidTempPanel) this.pidTempPanel.classList.toggle('is-bypassed', isMpc);
         if (this.pidConcPanel) this.pidConcPanel.classList.toggle('is-bypassed', isMpc);
 
-        if (this.tCtrlName) this.tCtrlName.textContent = isMpc ? 'MPC' : 'PID';
-        if (this.caCtrlName) this.caCtrlName.textContent = isMpc ? 'MPC' : 'PID';
+        // Swap the schematic: two SISO PID blocks vs. one MIMO MPC block.
+        if (this.pidLayer) this.pidLayer.classList.toggle('schematic-layer-hidden', isMpc);
+        if (this.mpcLayer) this.mpcLayer.classList.toggle('schematic-layer-hidden', !isMpc);
+
         if (this.modeBadge) {
             this.modeBadge.textContent = isMpc ? 'MODE: MIMO MPC' : 'MODE: DUAL PID';
             this.modeBadge.setAttribute('fill', isMpc ? '#10b981' : '#38bdf8');
